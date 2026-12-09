@@ -57,7 +57,9 @@ export class Radio {
     };
     if (!this.voicesOn || !('speechSynthesis' in window)) { setTimeout(done, 900 + msg.text.length * 25); return; }
     this.squelch(0.04);
-    const u = new SpeechSynthesisUtterance(toSpeech(msg.text));
+    // Say the callsign the way crews do ("Qantas six fourteen"), then the rest
+    const text = msg.ac ? msg.text.split(msg.ac.cs).join(msg.ac.csSay) : msg.text;
+    const u = new SpeechSynthesisUtterance(toSpeech(text));
     const v = msg.ac && this.voices.length ? this.voices[msg.ac.voice.idx % this.voices.length] : null;
     if (v) u.voice = v;
     u.pitch = msg.ac ? msg.ac.voice.pitch : 1;

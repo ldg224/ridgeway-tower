@@ -3,13 +3,30 @@
 // "push back"/"pushback", fuzzy airline names, "correction", "I say again".
 
 import { AIRLINES } from './data.js';
+import { VOCAB } from './vocab.js';
 
-const UNITS = { zero: 0, oh: 0, one: 1, won: 1, two: 2, three: 3, tree: 3, four: 4, fower: 4, five: 5, fife: 5, six: 6, seven: 7, eight: 8, nine: 9, niner: 9 };
+const UNITS = { zero: 0, oh: 0, one: 1, won: 1, wun: 1, two: 2, too: 2, three: 3, tree: 3, four: 4, fower: 4, five: 5, fife: 5, six: 6, seven: 7, eight: 8, ait: 8, nine: 9, niner: 9 };
 const TEENS = { ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
 const TENS = { twenty: 2, thirty: 3, forty: 4, fifty: 5, sixty: 6, seventy: 7, eighty: 8, ninety: 9 };
-const LETTERS = { alpha: 'A', alfa: 'A', bravo: 'B', kilo: 'K', lima: 'L', charlie: 'C', delta: 'D', echo: 'E' };
+// Taxiway letters at Ridgeway (Delta is left out: it is an airline callsign here)
+const LETTERS = { alpha: 'A', alfa: 'A', bravo: 'B', kilo: 'K', lima: 'L', charlie: 'C', echo: 'E' };
 const DIG = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
-const AIR = AIRLINES.map((a) => a.tel.toLowerCase());
+const AIR = AIRLINES.map((a) => a.key);
+// Typed codes: "QFA614", "QF614", "qfa 614"
+const CODES = new Map();
+for (const a of AIRLINES) { CODES.set(a.code.toLowerCase(), a.key); if (!CODES.has(a.iata.toLowerCase())) CODES.set(a.iata.toLowerCase(), a.key); }
+// Spoken variants and common mishearings of telephony
+const AIR_ALIASES = { quantas: 'qantas', kantas: 'qantas', virgin: 'virgin', velocities: 'velocity', jetstars: 'jetstar', jet: null, qlink: 'qlink', speedbird: 'speedbird', emirate: 'emirates', qatar: 'qatari', cathy: 'cathay' };
+// Information words: when a call carries only these, the pilot acknowledges instead of asking to say again
+const INFO_WORDS = new Set(('visibility vis rvr range cloud clouds ceiling cavok fog mist haze smoke rain drizzle showers shower thunderstorm thunderstorms storm storms ' +
+  'lightning snow hail ice icing freezing temperature dewpoint dew degrees celsius shear microburst turbulence wake birds bird flock hazard wildlife kangaroos animals ' +
+  'works work workers progress construction maintenance men equipment vehicle vehicles braking action surface wet damp dry contaminated water standing slippery ' +
+  'grooved closed unserviceable inoperative lights lighting papi vasis ils localizer localiser glidepath glideslope notam information atis delay delays ' +
+  'expect due flow traffic minima minimum minimums threshold thresholds alternate below above sequence slot programme program metering congestion ' +
+  'crosswind tailwind headwind gusts gusting variable calm kilometres kilometers metres meters few scattered broken overcast altimeter hectopascals ' +
+  'inches transition forecast trend tempo becoming improving deteriorating caution advise advised attention notice note current ' +
+  'military parachute drone drones balloon helicopter glider gliders circuit inbound outbound vicinity reported reports pilot pilots arrivals departures')
+  .split(' '));
 const UNIT_WORDS = { departure: 'departure', radar: 'departure', control: 'departure', approach: 'approach', director: 'approach', ground: 'ground', tower: 'tower' };
 const DIRS = { north: 0, east: 90, south: 180, west: 270 };
 
@@ -27,6 +44,7 @@ export function lev(a, b) {
 export function airlineOf(w) {
   if (!w) return null;
   if (AIR.includes(w)) return w;
+  if (AIR_ALIASES[w]) return AIR_ALIASES[w];
   if (w.endsWith('s') && AIR.includes(w.slice(0, -1))) return w.slice(0, -1);
   if (w.length >= 5) for (const a of AIR) if (lev(w, a) <= 1) return a;
   return null;
@@ -43,11 +61,31 @@ export function tokenize(text) {
     else if (/^[abkl]\d+$/.test(w)) {
       t.push({ a: 'alpha', b: 'bravo', k: 'kilo', l: 'lima' }[w[0]]);
       for (const d of w.slice(1)) t.push(DIG[d]);
+    } else if (/^[a-z]{2,3}\d+$/.test(w) && CODES.has(w.match(/^[a-z]+/)[0])) {
+      t.push(CODES.get(w.match(/^[a-z]+/)[0]));
+      for (const d of w.match(/\d+$/)[0]) t.push(DIG[d]);
     } else if (/^\d+[a-z]+$/.test(w)) for (const d of w.match(/^\d+/)[0]) t.push(DIG[d]);
     else t.push(w);
   }
+  // A typed three-letter code on its own before a number: "qfa 614"
+  for (let i = 0; i < t.length - 1; i++) if (t[i].length === 3 && CODES.has(t[i]) && DIG.includes(t[i + 1]) && !AIR.includes(t[i])) t[i] = CODES.get(t[i]);
   let s = ' ' + t.join(' ') + ' ';
+  // Multi-word telephony becomes one token ("new zealand" -> "newzealand")
+  for (const a of AIRLINES) if (a.say.includes(' ')) s = s.split(` ${a.say} `).join(` ${a.key} `);
   s = s
+    .replace(/ dayseemal /g, ' decimal ')
+    .replace(/ tousand /g, ' thousand ')
+    .replace(/ dew (?!point)/g, ' due ')
+    .replace(/ delay do /g, ' delay due ')
+    .replace(/ q link /g, ' qlink ')
+    .replace(/ net link /g, ' netlink ')
+    .replace(/ r v r /g, ' rvr ')
+    .replace(/ (c a v o k|cav ok) /g, ' cavok ')
+    .replace(/ glide (slope|path) /g, ' glideslope ')
+    .replace(/ dew point /g, ' dewpoint ')
+    .replace(/ speed bird /g, ' speedbird ')
+    .replace(/ winds /g, ' wind ')
+    .replace(/ knot /g, ' knots ')
     .replace(/ push back /g, ' pushback ')
     .replace(/ take off /g, ' takeoff ')
     .replace(/ line and wait /g, ' line up and wait ')
@@ -60,6 +98,8 @@ export function tokenize(text) {
     .replace(/ i say again /g, ' ')
     .replace(/ q n h /g, ' qnh ');
   t = s.trim().split(' ').filter(Boolean);
+  // "make a left three sixty" is an orbit; "heading three six zero" is not
+  for (let i = 0; i < t.length - 1; i++) if (t[i] === 'three' && t[i + 1] === 'sixty' && t[i - 1] !== 'heading') t.splice(i, 2, 'threesixty');
   // "one two four point five": point is a decimal unless it follows "holding"
   for (let i = 1; i < t.length; i++) if (t[i] === 'point' && t[i - 1] !== 'holding' && t[i + 1] in UNITS && t[i - 1] in UNITS) t[i] = 'decimal';
 
@@ -69,6 +109,8 @@ export function tokenize(text) {
   for (let i = 1; i < t.length; i++) {
     if ((t[i] === 'to' || t[i] === 'too') && ctx(t[i - 1]) && !keepWord.has(t[i + 1])) t[i] = 'two';
     if ((t[i] === 'for' || t[i] === 'fore') && ctx(t[i - 1]) && !keepWord.has(t[i + 1])) t[i] = 'four';
+    // "due"/"do"/"dew" between two numbers is "two" ("one due three")
+    if (['due', 'do', 'dew'].includes(t[i]) && isNum(t[i - 1]) && isNum(t[i + 1])) t[i] = 'two';
   }
 
   // "correction": drop what it replaces
@@ -112,7 +154,8 @@ export function readNumber(t, i) {
     else if (w in TENS) {
       if (t[j + 1] in UNITS && UNITS[t[j + 1]] > 0) { d += String(TENS[w] * 10 + UNITS[t[j + 1]]); j += 2; }
       else { d += TENS[w] + '0'; j++; }
-    } else if (w === 'hundred' && d) {
+    } else if (w === 'thousand' && d) { d += '000'; j++; }
+    else if (w === 'hundred' && d) {
       const s = readSmall(t, j + 1);
       if (s) { d += String(s.v).padStart(2, '0'); j = s.end; } else { d += '00'; j++; }
     } else break;
@@ -170,7 +213,7 @@ function readTaxiways(t, k) {
   return out;
 }
 
-// Who an instruction refers to: "company", "the landing Comet 45", "the departing traffic"
+// Who an instruction refers to: "company", "the landing Jetstar 450", "the departing traffic"
 function readTarget(t, k) {
   const tg = { company: false, kind: null, airline: null, digits: '' };
   for (let j = k; j < Math.min(t.length, k + 7); j++) {
@@ -231,14 +274,14 @@ function parseCommands(t) {
   i = at('qnh');
   if (i >= 0) {
     const n = readNumber(t, i + 1);
-    cmds.push({ type: 'INFO', at: i });
+    cmds.push({ type: 'INFO', at: i, qnh: n.digits ? `QNH ${n.digits}` : null });
     blank(t, i, n.end);
   }
 
   // Runway number check: only 27 is in use
   for (let k = 0; k < t.length; k++) {
     if (t[k] !== 'runway') continue;
-    const n = readNumber(t, k + 1).digits;
+    const n = readNumber(t, k + 1).digits.slice(0, 2); // a designator is two digits; more is the next number
     if (n && n !== '27') cmds.push({ type: 'BADRWY', rwy: n, at: k });
   }
 
@@ -253,7 +296,7 @@ function parseCommands(t) {
     const f = Math.max(at('face'), at('facing'));
     const tl = at('tail');
     if (f >= 0 && t[f + 1] in DIRS) c.face = DIRS[t[f + 1]];
-    else if (tl >= 0 && t[tl + 1] in DIRS) c.face = (DIRS[t[tl + 1]] + 180) % 360;
+    else if (tl >= 0 && t[tl + 1] in DIRS) { c.face = (DIRS[t[tl + 1]] + 180) % 360; c.tail = true; }
     cmds.push(c);
   } else if ((i = at('start')) >= 0) cmds.push({ type: 'START', at: i });
 
@@ -301,12 +344,15 @@ function parseCommands(t) {
   const cancel = has('cancel', 'abort', 'reject');
   i = seq('hold', 'position');
   if (i < 0) i = at('stop');
-  if (i < 0 && cancel) i = Math.max(at('cancel'), at('abort'), at('reject'));
+  const cancelLanding = cancel && seq('landing', 'clearance') >= 0;
+  if (i < 0 && cancel && !cancelLanding) i = Math.max(at('cancel'), at('abort'), at('reject'));
   if (i >= 0) cmds.push({ type: 'HOLD', at: i });
 
   i = at('continue');
   if (i < 0) i = at('resume');
-  if (i >= 0) cmds.push({ type: t[i + 1] === 'approach' || has('approach') ? 'CONT_APPROACH' : 'CONTINUE', at: i });
+  if (i >= 0 && ['normal', 'speed', 'own'].includes(t[i + 1])) i = -1; // "resume normal speed" is speed control
+  if (cancelLanding) cmds.push({ type: 'CONT_APPROACH', at: at('cancel'), cancelLand: true });
+  else if (i >= 0) cmds.push({ type: t[i + 1] === 'approach' || has('approach') ? 'CONT_APPROACH' : 'CONTINUE', at: i });
 
   const immediate = has('immediate', 'immediately') && !has('stop');
 
@@ -382,18 +428,103 @@ function parseCommands(t) {
     const n = readNumber(t, i + 1).digits;
     if (n) cmds.push({ type: 'SQUAWK', at: i, code: n });
   }
+  // Speed control: "reduce speed (to) 160 knots (until 4 mile final)", "minimum approach speed", "resume normal speed"
+  const kn = at('knots');
+  if (has('minimum') && has('speed')) cmds.push({ type: 'SPEED', at: at('minimum'), min: true });
+  else if ((has('resume') && has('speed')) || seq('no', 'speed') >= 0 || (has('cancel') && has('speed'))) cmds.push({ type: 'SPEED', at: Math.max(at('resume'), at('no'), at('cancel')), cancel: true });
+  else if (kn >= 0) {
+    let j = kn;
+    while (j > 0 && (isNum(t[j - 1]) || t[j - 1] === 'hundred')) j--;
+    const v = readNumber(t, j).digits;
+    if (v) {
+      const u = at('until');
+      const until = u >= 0 ? readNumber(t, u + 1).digits : '';
+      const verb = has('reduce') ? 'reduce' : has('increase') ? 'increase' : 'maintain';
+      cmds.push({ type: 'SPEED', at: j, kts: +v, verb, until: until ? +until : null });
+    }
+  }
+  // Orbit: "make a left three sixty", "orbit right"
+  i = Math.max(at('threesixty'), at('orbit'));
+  if (i >= 0) {
+    const dir = t.slice(Math.max(0, i - 3), i + 3).find((w) => w === 'left' || w === 'right') || 'left';
+    cmds.push({ type: 'ORBIT', at: i, dir });
+  }
+  // QNH / altimeter must be read back; other information is acknowledged
+  i = at('altimeter');
+  if (i >= 0) {
+    const n = readNumber(t, i + 1).digits;
+    if (n) { cmds.push({ type: 'INFO', at: i, qnh: n.length === 4 && n[0] === '2' ? `altimeter ${n.slice(0, 2)}.${n.slice(2)}` : `altimeter ${n}` }); blank(t, i, readNumber(t, i + 1).end); }
+  }
+  i = seq('runway', 'two', 'seven', 'in', 'use');
+  if (i >= 0) cmds.push({ type: 'INFO', at: i, rb: 'runway 27' });
+  i = seq('information');
+  if (i >= 0 && t[i + 1] && /^[a-z]+$/.test(t[i + 1]) && !['is', 'the'].includes(t[i + 1])) cmds.push({ type: 'INFO', at: i, rb: `information ${t[i + 1][0].toUpperCase()}${t[i + 1].slice(1)}` });
+  const infoHits = t.filter((w) => INFO_WORDS.has(w)).length;
+  // Only information in the call (weather, delays, hazards...): the pilot acknowledges it
+  if (infoHits && !cmds.length && !has('expect', 'caution', 'report', 'traffic')) cmds.push({ type: 'INFO', at: t.findIndex((w) => INFO_WORDS.has(w)) });
   if (has('expect', 'caution', 'report', 'traffic') && !cmds.some((c) => ['LINEUP', 'FOLLOW', 'GIVEWAY', 'LAND', 'TAKEOFF', 'TAXI'].includes(c.type))) {
     cmds.push({ type: 'ACK', at: Math.max(at('expect'), at('caution'), at('report'), at('traffic')), wilco: has('report') });
   }
   if (!cmds.length && has('standby', 'roger', 'good')) cmds.push({ type: 'SILENT', at: 0 });
+  i = seq('runway', 'in', 'use');
+  if (i >= 0 && !cmds.some((c) => c.rb)) cmds.push({ type: 'INFO', at: i, rb: 'runway 27' });
+  if (!cmds.length) { const e = echo(t); if (e) cmds.push(e); }
 
   return cmds.sort((a, b) => a.at - b.at);
+}
+
+// Anything else that is plainly ATC (circuits, backtracks, gear checks, "squawk ident"...): the sim
+// doesn't model it, but the pilot answers the way a real crew would instead of asking to say again.
+const LEX = new Set([...VOCAB, 'lvps', 'lvp', 'powerback', 'edct', 'observed', 'suggested', 'verify', 'elevation', 'field', 'readback', 'rvr', 'qfe', 'tora', 'papi', 'papis', 'notam', 'atis']);
+const ECHO_VERBS = new Set(('backtrack cross join squawk climb descend track turn take tow extend make cleared approved remain monitor ' +
+  'contact maintain fly enter proceed circle show check reset recycle stop cancel vacate continue expedite follow give line taxi push ' +
+  'start startup orbit reduce increase resume land depart route recleared freecall change hold').split(' '));
+const FILLER = new Set(['the', 'a', 'and', 'to', 'of', 'at', 'for', 'on', 'in', 'is', 'your', 'you', 'be', 'it', 'by', 'from', 'with', 'now', 'please']);
+function spoken(t) {
+  // number words back to figures for the log ("two seven" -> 27)
+  const out = [];
+  for (let i = 0; i < t.length;) {
+    if (isNum(t[i])) { const n = readNumber(t, i); if (n.end > i) { out.push(n.digits); i = n.end; continue; } }
+    out.push(t[i] === 'decimal' ? '.' : t[i]);
+    i++;
+  }
+  return out.join(' ').replace(/ \. /g, '.');
+}
+function echo(t) {
+  const w = t.filter((x) => x && x !== '_' && !FILLER.has(x));
+  if (!w.length) return null;
+  const known = w.filter((x) => LEX.has(x) || isNum(x));
+  const words = known.filter((x) => !isNum(x));
+  if (!words.length || known.length / w.length < 0.6) return null;
+  if (w.some((x) => ['affirm', 'affirmative', 'negative', 'correct'].includes(x)) && w.length <= 3) return { type: 'SILENT', at: 0 };
+  if (w.includes('readback') && w.includes('correct')) return { type: 'SILENT', at: 0 };
+  if (w.includes('how') && w.includes('read')) return { type: 'ACK', at: 0, word: 'loud and clear' };
+  if (w[0] === 'confirm' || w[0] === 'verify') return { type: 'ACK', at: 0, word: 'affirm' };
+  if (w.includes('hold') && !w.includes('holding')) return { type: 'ACK', at: 0, word: w.includes('short') ? 'holding short' : 'holding' };
+  if (w.some((x) => ['report', 'acknowledge', 'advise'].includes(x))) return { type: 'ACK', at: 0, word: 'wilco' };
+  if (w.some((x) => ECHO_VERBS.has(x))) return { type: 'ACK', at: 0, word: spoken(t.filter((x) => x && x !== '_')) };
+  return { type: 'ACK', at: 0, word: 'roger' };
 }
 
 // Words before a callsign that make it the subject of an instruction, not the addressee
 const TARGET_LEAD = new Set(['behind', 'follow', 'after', 'to', 'landing', 'departing', 'the']);
 
-export function parse(text) {
+// Read the flight number after an airline at t[i]. With the aircraft on frequency known, take the
+// longest run of number words that is a real flight number, so "Qantas six fourteen two seven..."
+// stops after 614 and leaves the rest for the instruction.
+function callsignNumber(t, i, airline, list) {
+  const greedy = readNumber(t, i + 1);
+  if (!list) return greedy;
+  const nums = new Set(list.filter((a) => a.state !== 'GONE' && (!airline || a.airline === airline)).map((a) => a.num));
+  if (nums.has(greedy.digits)) return greedy;
+  for (let e = greedy.end - 1; e > i + 1; e--) {
+    const n = readNumber(t.slice(0, e), i + 1);
+    if (n.end === e && nums.has(n.digits)) return n;
+  }
+  return greedy;
+}
+
+export function parse(text, list = null) {
   const t = tokenize(text);
   let callsign = null;
   let cs0 = -1;
@@ -402,14 +533,14 @@ export function parse(text) {
     const a = airlineOf(t[i]);
     if (!a) continue;
     if (i > 0 && TARGET_LEAD.has(t[i - 1]) && t.slice(i + 1).some((w) => airlineOf(w))) continue;
-    const n = readNumber(t, i + 1);
+    const n = callsignNumber(t, i, a, list);
     callsign = { airline: a, digits: n.digits };
     cs0 = i;
     cs1 = n.end;
     break;
   }
   if (!callsign) {
-    const n = readNumber(t, 0);
+    const n = callsignNumber(t, -1, null, list);
     if (n.digits.length >= 2) { callsign = { airline: null, digits: n.digits }; cs0 = 0; cs1 = n.end; }
   }
   const rest = cs0 >= 0 ? [...t.slice(0, cs0), ...t.slice(cs1)] : t;

@@ -168,4 +168,6 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line-2); border-bottom-wid
 .tag { font: 600 10px var(--mono); letter-spacing: .04em; padding: 2px 6px; border-radius: 3px; white-space: nowrap; text-transform: uppercase; }
 .tag.live { background: #16301f; color: var(--clr); }
 .tag.soon { background: #1c2530; color: var(--muted); }
+.tag.heard { background: #2a2a16; color: #d8c66a; }
+.phr .src { color: var(--muted); font-size: 10px; letter-spacing: .04em; margin-left: 4px; }
 .phr-empty { color: var(--muted); padding: 12px 4px; }

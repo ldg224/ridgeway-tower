@@ -1,7 +1,7 @@
 // Headless tests: node test/run.mjs
 import { parse, tokenize } from '../js/parser.js';
 import { Game, NM } from '../js/sim.js';
-import { toSpeech } from '../js/data.js';
+import { toSpeech, groupNumber } from '../js/data.js';
 import { PHRASEOLOGY } from '../js/phraseology.js';
 import { findPath, routeNames, CONNECTORS } from '../js/airport.js';
 
@@ -11,83 +11,129 @@ const eq = (a, b, msg) => ok(JSON.stringify(a) === JSON.stringify(b), `${msg} ->
 
 // ---- parser ----
 const P = (s) => parse(s);
-eq(P('Falcon 123 pushback approved').callsign, { airline: 'falcon', digits: '123' }, 'digits callsign');
-eq(P('falcon one two three push back approved').cmds.map((c) => c.type), ['PUSH'], 'push back words');
-eq(P('summit niner four taxi to holding point alpha four runway two seven via bravo lima alpha').cmds[0], { type: 'TAXI', at: 0, via: ['B', 'L', 'A'], entry: 'A4', gate: null, dest: 'rwy' }, 'taxi with via + entry');
-eq(P('comet forty five taxi to gate six via alpha kilo bravo').cmds[0].gate, 6, 'taxi to gate');
-eq(P('comet forty five').callsign.digits, '45', 'group form number');
-eq(P('harbour 12 runway 27 cleared to land').cmds.map((c) => c.type), ['LAND'], 'fuzzy airline + land');
-eq(P('harbour 12 runway 27 cleared to land').callsign, { airline: 'harbor', digits: '12' }, 'harbour -> harbor');
-eq(P('orbit to one line up and wait runway two seven').callsign.digits, '21', '"to" as two in callsign');
-eq(P('orbit 21 runway 27 cleared for takeoff').cmds.map((c) => c.type), ['TAKEOFF'], 'takeoff');
-eq(P('orbit 21 runway two seven cleared for take off').cmds.map((c) => c.type), ['TAKEOFF'], 'take off words');
-eq(P('cedar 301 runway 09 cleared for takeoff').cmds.map((c) => c.type), ['BADRWY', 'TAKEOFF'], 'wrong runway flagged');
-eq(P('falcon 88 contact departure 124.5 good day').cmds.map((c) => c.type), ['HANDOFF'], 'handoff');
-eq(P('falcon 88 go around').cmds.map((c) => c.type), ['GOAROUND'], 'go around');
-eq(P('falcon 88 hold position').cmds.map((c) => c.type), ['HOLD'], 'hold position');
-eq(P('falcon 88 taxi to runway 27 via alpha hold short runway 27').cmds.map((c) => c.type), ['TAXI'], 'hold short is not hold position');
-eq(P('falcon 88 exit alpha two').cmds[0].twy, 'A2', 'exit');
-eq(P('falcon one hundred twenty three').callsign.digits, '123', 'hundred form');
-eq(P('Falcon 123 taxi to runway 27 via A5').cmds[0].entry, 'A5', 'A5 token');
-eq(P('falcon 123 taxi via alpha to holding point alpha five').cmds[0].via, ['A'], 'alpha to holding stays "to"');
+eq(P('Qantas 123 pushback approved').callsign, { airline: 'qantas', digits: '123' }, 'digits callsign');
+eq(P('qantas one two three push back approved').cmds.map((c) => c.type), ['PUSH'], 'push back words');
+eq(P('velocity niner four taxi to holding point alpha four runway two seven via bravo lima alpha').cmds[0], { type: 'TAXI', at: 0, via: ['B', 'L', 'A'], entry: 'A4', gate: null, dest: 'rwy' }, 'taxi with via + entry');
+eq(P('jetstar forty five taxi to gate six via alpha kilo bravo').cmds[0].gate, 6, 'taxi to gate');
+eq(P('jetstar forty five').callsign.digits, '45', 'group form number');
+eq(P('quantas 12 runway 27 cleared to land').cmds.map((c) => c.type), ['LAND'], 'fuzzy airline + land');
+eq(P('quantas 12 runway 27 cleared to land').callsign, { airline: 'qantas', digits: '12' }, 'quantas -> qantas');
+eq(P('emirates to one line up and wait runway two seven').callsign.digits, '21', '"to" as two in callsign');
+eq(P('emirates 21 runway 27 cleared for takeoff').cmds.map((c) => c.type), ['TAKEOFF'], 'takeoff');
+eq(P('emirates 21 runway two seven cleared for take off').cmds.map((c) => c.type), ['TAKEOFF'], 'take off words');
+eq(P('cathay 301 runway 09 cleared for takeoff').cmds.map((c) => c.type), ['BADRWY', 'TAKEOFF'], 'wrong runway flagged');
+eq(P('qantas 88 contact departure 124.5 good day').cmds.map((c) => c.type), ['HANDOFF'], 'handoff');
+eq(P('qantas 88 go around').cmds.map((c) => c.type), ['GOAROUND'], 'go around');
+eq(P('qantas 88 hold position').cmds.map((c) => c.type), ['HOLD'], 'hold position');
+eq(P('qantas 88 taxi to runway 27 via alpha hold short runway 27').cmds.map((c) => c.type), ['TAXI'], 'hold short is not hold position');
+eq(P('qantas 88 exit alpha two').cmds[0].twy, 'A2', 'exit');
+eq(P('qantas one hundred twenty three').callsign.digits, '123', 'hundred form');
+eq(P('Qantas 123 taxi to runway 27 via A5').cmds[0].entry, 'A5', 'A5 token');
+eq(P('qantas 123 taxi via alpha to holding point alpha five').cmds[0].via, ['A'], 'alpha to holding stays "to"');
 // ---- extended phraseology ----
 const T = (s) => P(s).cmds.map((c) => c.type);
-eq(P('falcon 123 wind two seven zero degrees eight knots runway two seven cleared for takeoff').cmds.find((c) => c.type === 'WIND'), { type: 'WIND', at: 0, dir: '270', kts: '8', gust: null }, 'wind group');
-eq(T('falcon 123 wind 270 at 12 gusting 22 runway 27 cleared to land'), ['WIND', 'LAND'], 'wind with landing clearance');
-eq(T('falcon 123 wind two seven zero one two runway two seven cleared for takeoff'), ['WIND', 'TAKEOFF'], 'run-on wind does not break');
-eq(P('falcon 123 runway 27 cleared for immediate takeoff').cmds[0].immediate, true, 'immediate takeoff');
-eq(T('falcon 123 are you ready for immediate departure'), ['QUERY_READY'], 'ready for immediate?');
-eq(P('falcon 123 line up and be ready for immediate departure').cmds[0], { type: 'LINEUP', at: 0, immediate: true, cond: null }, 'line up, be ready immediate');
-eq(P('falcon 123 take off immediately or vacate the runway').cmds.map((c) => [c.type, c.immediate]), [['TAKEOFF', true]], 'take off immediately or vacate');
-eq(P('falcon 123 behind the landing comet 45 line up and wait runway 27 behind').callsign.airline, 'falcon', 'addressee not the target');
-eq(P('falcon 123 behind the landing comet 45 line up and wait runway 27 behind').cmds[0].cond, { company: false, kind: 'landing', airline: 'comet', digits: '45' }, 'conditional line up target');
-eq(P('falcon 123 behind the landing traffic on short final line up and wait behind').cmds[0].cond.kind, 'landing', 'behind landing traffic');
-eq(T('falcon 123 follow company taxi to holding point alpha five'), ['FOLLOW', 'TAXI'], 'follow company + taxi');
-eq(P('falcon 123 follow company').cmds[0].target.company, true, 'company target');
-eq(P('falcon 123 give way to the comet 45 passing left to right').cmds[0].target.airline, 'comet', 'give way target');
-eq(P('comet 45 vacate when able').cmds[0].able, true, 'vacate when able');
-eq(P('comet 45 expedite vacating').cmds.map((c) => [c.type, c.expedite]), [['EXIT', true]], 'expedite vacating');
-eq(P('comet 45 roll to the end').cmds[0].twy, 'A1', 'roll to the end');
-eq(P('comet 45 vacate next right alpha three').cmds[0].twy, 'A3', 'vacate next right A3');
-eq(P('falcon 123 contact departure one two four decimal five good day').cmds[0], { type: 'HANDOFF', at: 0, unit: 'departure', freq: '124.5', monitor: false, whenVacated: false }, 'full handoff');
-eq(P('falcon 123 contact departure 124.5').cmds[0].freq, '124.5', 'handoff digits');
-eq(P('falcon 123 contact radar one two four point five').cmds[0].freq, '124.5', 'point as decimal');
-eq(P('comet 45 contact ground one two one decimal nine when vacated').cmds.find((c) => c.type === 'HANDOFF').whenVacated, true, 'ground when vacated');
-eq(P('falcon 123 monitor tower one one eight decimal three').cmds[0].unit, 'tower', 'monitor tower');
-eq(P('falcon 123 after departure turn left heading one eight zero climb five thousand feet cleared for takeoff').cmds.map((c) => c.type), ['HEADING', 'CLIMB', 'TAKEOFF'], 'after departure heading + climb');
-eq(P('falcon 123 climb and maintain three thousand five hundred feet').cmds[0].ft, 3500, 'altitude words');
-eq(P('falcon 123 climb flight level seven zero').cmds[0].fl, 70, 'flight level');
-eq(P('falcon 123 fly runway heading').cmds[0].hdg, 270, 'runway heading');
-eq(T('falcon 123 go around i say again go around fly runway heading climb three thousand'), ['GOAROUND', 'HEADING', 'CLIMB'], 'go around with instructions');
-eq(T('falcon 123 hold position cancel takeoff clearance i say again cancel takeoff clearance'), ['HOLD'], 'cancel takeoff clearance');
-eq(P('falcon 123 taxi to gate four correction gate five').cmds[0].gate, 5, 'correction gate');
-eq(P('falcon 123 taxi to holding point alpha five via bravo correction kilo alpha').cmds[0].via, ['K', 'A'], 'correction taxiway');
-eq(T('falcon 123 disregard'), ['DISREGARD'], 'disregard');
-eq(T('falcon 123 say again'), ['SAYAGAIN'], 'say again');
-eq(P('falcon 123 number two for departure').cmds[0], { type: 'NUMBER', at: 0, n: 2 }, 'number two for departure');
-eq(T('comet 45 continue approach number two'), ['CONT_APPROACH', 'NUMBER'], 'continue approach number 2');
-eq(T('comet 45 expect late landing clearance'), ['ACK'], 'expect');
-eq(T('comet 45 report four mile final'), ['ACK'], 'report');
-eq(P('comet 45 land after the falcon 123 runway 27 cleared to land').cmds[0].after.airline, 'falcon', 'land after');
-eq(P('comet 45 land after the falcon 123 runway 27 cleared to land').callsign.airline, 'comet', 'land after addressee');
-eq(P('falcon 123 pushback approved face east').cmds[0].face, 90, 'push facing east');
-eq(P('falcon 123 push back approved tail west').cmds[0].face, 90, 'tail west = facing east');
-eq(T('falcon 123 start up approved'), ['START'], 'start up');
-eq(T('falcon 123 expedite taxi'), ['TAXISPEED'], 'expedite taxi');
-eq(T('falcon 123 continue taxi'), ['CONTINUE'], 'continue taxi is not a new clearance');
-eq(T('falcon 123 squawk four five two one'), ['SQUAWK'], 'squawk');
-eq(T('falcon 123 caution wake turbulence'), ['ACK'], 'caution wake');
-eq(T('falcon 123 standby'), ['SILENT'], 'standby gets no reply');
-eq(T('falcon 123 hold short runway 27'), ['HOLD_SHORT'], 'hold short alone');
-// every phrase marked live in the catalogue must parse to something
-for (const sec of PHRASEOLOGY) for (const it of sec.items) {
-  if (!it.live || it.say.includes('I say again, …')) continue;
-  const text = it.say.split(' / ')[0].replace(/…/g, ' ').replace(/^\s*,/, 'Falcon 123,');
-  const p = P(/^(Falcon|Comet|All)/.test(text.trim()) ? text : `Falcon 123 ${text}`);
-  ok(p.callsign && p.cmds.length && !p.cmds.some((c) => c.type === 'BADRWY'), `catalogue: "${it.say}" -> ${p.cmds.map((c) => c.type).join(',')}`);
+eq(P('qantas 123 wind two seven zero degrees eight knots runway two seven cleared for takeoff').cmds.find((c) => c.type === 'WIND'), { type: 'WIND', at: 0, dir: '270', kts: '8', gust: null }, 'wind group');
+eq(T('qantas 123 wind 270 at 12 gusting 22 runway 27 cleared to land'), ['WIND', 'LAND'], 'wind with landing clearance');
+eq(T('qantas 123 wind two seven zero one two runway two seven cleared for takeoff'), ['WIND', 'TAKEOFF'], 'run-on wind does not break');
+eq(P('qantas 123 runway 27 cleared for immediate takeoff').cmds[0].immediate, true, 'immediate takeoff');
+eq(T('qantas 123 are you ready for immediate departure'), ['QUERY_READY'], 'ready for immediate?');
+eq(P('qantas 123 line up and be ready for immediate departure').cmds[0], { type: 'LINEUP', at: 0, immediate: true, cond: null }, 'line up, be ready immediate');
+eq(P('qantas 123 take off immediately or vacate the runway').cmds.map((c) => [c.type, c.immediate]), [['TAKEOFF', true]], 'take off immediately or vacate');
+eq(P('qantas 123 behind the landing jetstar 45 line up and wait runway 27 behind').callsign.airline, 'qantas', 'addressee not the target');
+eq(P('qantas 123 behind the landing jetstar 45 line up and wait runway 27 behind').cmds[0].cond, { company: false, kind: 'landing', airline: 'jetstar', digits: '45' }, 'conditional line up target');
+eq(P('qantas 123 behind the landing traffic on short final line up and wait behind').cmds[0].cond.kind, 'landing', 'behind landing traffic');
+eq(T('qantas 123 follow company taxi to holding point alpha five'), ['FOLLOW', 'TAXI'], 'follow company + taxi');
+eq(P('qantas 123 follow company').cmds[0].target.company, true, 'company target');
+eq(P('qantas 123 give way to the jetstar 45 passing left to right').cmds[0].target.airline, 'jetstar', 'give way target');
+eq(P('jetstar 45 vacate when able').cmds[0].able, true, 'vacate when able');
+eq(P('jetstar 45 expedite vacating').cmds.map((c) => [c.type, c.expedite]), [['EXIT', true]], 'expedite vacating');
+eq(P('jetstar 45 roll to the end').cmds[0].twy, 'A1', 'roll to the end');
+eq(P('jetstar 45 vacate next right alpha three').cmds[0].twy, 'A3', 'vacate next right A3');
+eq(P('qantas 123 contact departure one two four decimal five good day').cmds[0], { type: 'HANDOFF', at: 0, unit: 'departure', freq: '124.5', monitor: false, whenVacated: false }, 'full handoff');
+eq(P('qantas 123 contact departure 124.5').cmds[0].freq, '124.5', 'handoff digits');
+eq(P('qantas 123 contact radar one two four point five').cmds[0].freq, '124.5', 'point as decimal');
+eq(P('jetstar 45 contact ground one two one decimal nine when vacated').cmds.find((c) => c.type === 'HANDOFF').whenVacated, true, 'ground when vacated');
+eq(P('qantas 123 monitor tower one one eight decimal three').cmds[0].unit, 'tower', 'monitor tower');
+eq(P('qantas 123 after departure turn left heading one eight zero climb five thousand feet cleared for takeoff').cmds.map((c) => c.type), ['HEADING', 'CLIMB', 'TAKEOFF'], 'after departure heading + climb');
+eq(P('qantas 123 climb and maintain three thousand five hundred feet').cmds[0].ft, 3500, 'altitude words');
+eq(P('qantas 123 climb flight level seven zero').cmds[0].fl, 70, 'flight level');
+eq(P('qantas 123 fly runway heading').cmds[0].hdg, 270, 'runway heading');
+eq(T('qantas 123 go around i say again go around fly runway heading climb three thousand'), ['GOAROUND', 'HEADING', 'CLIMB'], 'go around with instructions');
+eq(T('qantas 123 hold position cancel takeoff clearance i say again cancel takeoff clearance'), ['HOLD'], 'cancel takeoff clearance');
+eq(P('qantas 123 taxi to gate four correction gate five').cmds[0].gate, 5, 'correction gate');
+eq(P('qantas 123 taxi to holding point alpha five via bravo correction kilo alpha').cmds[0].via, ['K', 'A'], 'correction taxiway');
+eq(T('qantas 123 disregard'), ['DISREGARD'], 'disregard');
+eq(T('qantas 123 say again'), ['SAYAGAIN'], 'say again');
+eq(P('qantas 123 number two for departure').cmds[0], { type: 'NUMBER', at: 0, n: 2 }, 'number two for departure');
+eq(T('jetstar 45 continue approach number two'), ['CONT_APPROACH', 'NUMBER'], 'continue approach number 2');
+eq(T('jetstar 45 expect late landing clearance'), ['ACK'], 'expect');
+eq(T('jetstar 45 report four mile final'), ['ACK'], 'report');
+eq(P('jetstar 45 land after the qantas 123 runway 27 cleared to land').cmds[0].after.airline, 'qantas', 'land after');
+eq(P('jetstar 45 land after the qantas 123 runway 27 cleared to land').callsign.airline, 'jetstar', 'land after addressee');
+eq(P('qantas 123 pushback approved face east').cmds[0].face, 90, 'push facing east');
+eq(P('qantas 123 push back approved tail west').cmds[0].face, 90, 'tail west = facing east');
+eq(T('qantas 123 start up approved'), ['START'], 'start up');
+eq(T('qantas 123 expedite taxi'), ['TAXISPEED'], 'expedite taxi');
+eq(T('qantas 123 continue taxi'), ['CONTINUE'], 'continue taxi is not a new clearance');
+eq(T('qantas 123 squawk four five two one'), ['SQUAWK'], 'squawk');
+eq(T('qantas 123 caution wake turbulence'), ['ACK'], 'caution wake');
+eq(T('qantas 123 standby'), ['SILENT'], 'standby gets no reply');
+eq(T('qantas 123 hold short runway 27'), ['HOLD_SHORT'], 'hold short alone');
+// ---- callsigns: grouped numbers, codes, resolution against traffic ----
+eq(P('qantas six fourteen cleared to land').callsign.digits, '614', 'six fourteen = 614');
+eq(P('qantas six one four cleared to land').callsign.digits, '614', 'six one four = 614');
+eq(P('velocity eight seventy two cleared to land').callsign.digits, '872', 'eight seventy two');
+eq(P('jetstar twelve thirty four cleared to land').callsign.digits, '1234', 'twelve thirty four');
+eq(P('rex six oh four cleared to land').callsign.digits, '604', 'six oh four');
+eq(P('qantas six hundred cleared to land').callsign.digits, '600', 'six hundred');
+eq(P('qantas eleven hundred cleared to land').callsign.digits, '1100', 'eleven hundred');
+eq(P('qantas one thousand cleared to land').callsign.digits, '1000', 'one thousand');
+eq(P('QFA614 cleared to land').callsign, { airline: 'qantas', digits: '614' }, 'typed QFA614');
+eq(P('QF614 cleared to land').callsign, { airline: 'qantas', digits: '614' }, 'typed QF614');
+eq(P('vozz 1 cleared to land').callsign, null, 'unknown code ignored');
+eq(P('new zealand one two three cleared to land').callsign, { airline: 'newzealand', digits: '123' }, 'multi-word telephony');
+eq(P('speed bird nine cleared to land').callsign, { airline: 'speedbird', digits: '9' }, 'speed bird');
+eq(P('q link two two cleared to land').callsign.airline, 'qlink', 'q link');
+{
+  const list = [{ airline: 'qantas', num: '614', state: 'FINAL' }, { airline: 'jetstar', num: '27', state: 'FINAL' }];
+  eq(parse('qantas six fourteen two seven cleared to land', list).callsign.digits, '614', 'resolution stops at the real flight number');
+  eq(parse('qantas six fourteen two seven cleared to land', list).cmds.map((c) => c.type), ['LAND'], 'leftover digits do not break the call');
 }
-eq(T('falcon 123 expect pushback in two minutes'), ['ACK'], 'expect pushback is not a pushback');
-eq(toSpeech('Falcon 123, holding point A5 runway 27, via B L A, departure 124.5'), 'Falcon one two three, holding point alpha five runway two seven, via bravo lima alpha, departure one two four decimal five', 'toSpeech');
+for (const [n, w] of [['614', 'six fourteen'], ['1234', 'twelve thirty four'], ['604', 'six zero four'], ['600', 'six hundred'], ['45', 'forty five'], ['7', 'seven'], ['1100', 'eleven hundred'], ['2000', 'two thousand'], ['10', 'ten'], ['1015', 'ten fifteen']]) eq(groupNumber(n), w, `say ${n}`);
+
+eq(P('new zealand one due three make left three sixty for spacing').callsign.digits, '123', 'due between numbers is two');
+eq(P('qantas six fourteen winds three four zero at wun expect five minute delay dew two visibility thresholds').cmds.map((c) => c.type), ['WIND', 'ACK'], 'recogniser text of the absurd call');
+eq(P('velocity eight seventy two reduce speed wun six zero knots').cmds[0].kts, 160, 'wun = one');
+
+// ---- information, absurd calls, speed, orbit ----
+eq(T('qantas 614 winds 340/1 expect 5 minute delay due to visibility thresholds'), ['WIND', 'ACK'], 'the absurd one');
+eq(P('qantas 614 winds 340/1').cmds[0], { type: 'WIND', at: 0, dir: '340', kts: '1', gust: null }, 'winds 340/1');
+eq(P('qantas 614 wind three four zero degrees one knot').cmds[0].kts, '1', 'one knot');
+eq(T('qantas 614 visibility 800 metres in fog'), ['INFO'], 'visibility info');
+eq(T('qantas 614 bird activity reported on the threshold of runway 27'), ['INFO'], 'bird hazard');
+eq(T('qantas 614 caution works in progress beside taxiway alpha'), ['ACK'], 'works in progress');
+eq(P('qantas 614 qnh one zero one three').cmds[0].qnh, 'QNH 1013', 'QNH read back');
+eq(P('qantas 614 altimeter two niner niner two').cmds[0].qnh, 'altimeter 29.92', 'altimeter');
+eq(P('qantas 614 information bravo is current').cmds[0].rb, 'information Bravo', 'ATIS letter');
+eq(P('qantas 614 reduce speed to one six zero knots until four mile final').cmds[0], { type: 'SPEED', at: 3, kts: 160, verb: 'reduce', until: 4 }, 'speed until');
+eq(P('qantas 614 maintain one hundred sixty knots').cmds.map((c) => [c.type, c.kts]), [['SPEED', 160]], 'maintain 160 knots is not a climb');
+eq(T('qantas 614 reduce to minimum approach speed'), ['SPEED'], 'minimum approach speed');
+eq(T('qantas 614 resume normal speed'), ['SPEED'], 'resume normal speed');
+eq(P('qantas 614 make a left three sixty').cmds[0], { type: 'ORBIT', at: 3, dir: 'left' }, 'left 360');
+eq(T('qantas 614 turn left heading three sixty'), ['HEADING'], 'heading 360 is not an orbit');
+
+// every phrase the catalogue says is understood must parse to something, in every variant
+for (const sec of PHRASEOLOGY) for (const it of sec.items) {
+  if (!it.live || it.say.includes('I say again, …') || sec.section === 'Callsigns and numbers') continue;
+  for (const variant of it.say.split(' / ')) {
+    const text = variant.replace(/…/g, ' ').replace(/^\s*,/, '').trim();
+    if (!/[a-z]{3}/i.test(text.replace(/^(Qantas|Jetstar)\b.*?,/, ''))) continue; // a bare callsign line
+    const p = P(/^(Qantas|Jetstar|Velocity|Rex|New Zealand|QFA|QF\d|All)/.test(text) ? text : `Qantas 123 ${text}`);
+    ok(p.callsign && p.cmds.length && !p.cmds.some((c) => c.type === 'BADRWY'), `catalogue: "${variant}" -> ${p.cmds.map((c) => c.type).join(',')}`);
+  }
+}
+eq(T('qantas 123 expect pushback in two minutes'), ['ACK'], 'expect pushback is not a pushback');
+eq(toSpeech('Qantas 123, holding point A5 runway 27, via B L A, departure 124.5'), 'Qantas one two three, holding point alpha five runway two seven, via bravo lima alpha, departure one two four decimal five', 'toSpeech');
 
 // ---- routes ----
 eq(routeNames(findPath('B@1340', 'A5H')), ['B', 'L', 'A', 'A5'], 'gate 3 push spot to A5');
@@ -290,6 +336,38 @@ function toHold(g, d, entry = 'A5') {
   ok(a2.landAfter === a1.id && a2.landClear, 'land after armed');
   run(g, 120, () => a2.state === 'LANDING' || a2.state === 'GOAROUND');
   ok(a2.state === 'LANDING', `second arrival landed (${a2.state})`);
+}
+
+
+{
+  // speed control and an orbit on final, with spacing
+  const g = sim(31);
+  g.spawnArrival();
+  const a1 = g.aircraft[0];
+  run(g, 40);
+  g.nextSpawn = 1e9;
+  const a2 = g.makeAc('arr');
+  Object.assign(a2, { dist: a1.dist + 3.2 * 1852, x: a1.x + 3.2 * 1852, y: 0, hdg: 270, spd: 82, gate: 7, state: 'FINAL' });
+  g.transmit(`${a2.cs} reduce speed 130 knots`);
+  ok(a2.spdKts === 130, 'speed assigned');
+  run(g, 60);
+  ok(Math.abs(a2.spd / 0.5144 - 130) < 3, `slowed to ${Math.round(a2.spd / 0.5144)} kt`);
+  g.transmit(`${a1.cs} make a right three sixty`);
+  ok(a1.orbitT > 0, 'orbiting');
+  run(g, 100);
+  ok(g.stats.inc >= 1, 'orbit with traffic behind loses separation');
+  console.log(g.log.slice(-4).join('\n'));
+}
+{
+  // the absurd call gets a sensible reply, QNH gets read back
+  const g = sim(32);
+  g.spawnArrival();
+  const a = g.aircraft[0];
+  g.transmit(`${a.code}${a.num} winds 340/1 expect 5 minute delay due to visibility thresholds`);
+  g.transmit(`${a.cs} QNH 1013, runway 27 cleared to land`);
+  run(g, 3);
+  ok(g.log.some((l) => l.endsWith(`Roger, ${a.cs}.`)), 'absurd call: roger');
+  ok(g.log.some((l) => l.includes(`QNH 1013, cleared to land runway 27, ${a.cs}.`)), 'QNH read back with landing clearance');
 }
 
 // ---- random traffic soak: nothing throws, aircraft keep flowing ----

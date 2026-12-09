@@ -121,7 +121,10 @@ function renderPhraseology(q = '') {
     const items = sec.items.filter((it) => !q || (it.say + ' ' + it.means + ' ' + sec.section).toLowerCase().includes(q));
     if (!items.length) return '';
     return `<div class="phr-sec"><h2>${esc(sec.section)}</h2>${sec.note ? `<p class="note">${esc(sec.note)}</p>` : ''}${items
-      .map((it) => `<div class="phr${it.live ? '' : ' off'}"><code>${esc(it.say)}</code><span class="means">${esc(it.means)}</span><span class="tag ${it.live ? 'live' : 'soon'}">${it.live ? 'In game' : 'Planned'}</span></div>`)
+      .map((it) => {
+        const [cls, label] = it.live === true ? ['live', 'In game'] : it.live === 'heard' ? ['heard', 'Understood'] : ['soon', 'Planned'];
+        return `<div class="phr${it.live ? '' : ' off'}"><code>${esc(it.say)}</code><span class="means">${esc(it.means)}${it.src ? ` <span class="src">${esc(it.src)}</span>` : ''}</span><span class="tag ${cls}">${label}</span></div>`;
+      })
       .join('')}</div>`;
   }).join('');
   $('phraseList').innerHTML = html || '<p class="phr-empty">Nothing matches that.</p>';

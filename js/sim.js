@@ -2,7 +2,7 @@
 // No DOM here, so it runs in Node for tests.
 
 import { AIRPORT, NODES, CONNECTORS, GATES, connector, gateByNum, findPath, nearestNode } from './airport.js';
-import { AIRLINES, TYPES } from './data.js';
+import { AIRLINES, TYPES, groupNumber } from './data.js';
 import { parse, matchCallsign } from './parser.js';
 
 export const NM = 1852;
@@ -18,6 +18,8 @@ const SPAWN_NM = 7;
 const GLIDE = Math.tan((3 * Math.PI) / 180);
 const MIN_TAKEOFF_RUNWAY = 1250;
 const FT = 3.28084;
+const KT = 0.5144;
+const APPROACH_V = 160 * KT; // speed on final until about 4 NM
 
 export const FREQS = { departure: '124.5', approach: '124.5', ground: '121.9', tower: '118.3' };
 export const TRAFFIC = { light: 130, medium: 85, heavy: 55 };
@@ -80,7 +82,7 @@ export function statusText(ac) {
     case 'TAKEOFF': s = 'T/O ROLL'; break;
     case 'REJECT': s = 'REJECTING'; break;
     case 'AIRBORNE': s = ac.handedOff ? 'DEPARTED' : 'AIRBORNE'; break;
-    case 'FINAL': s = `${(ac.dist / NM).toFixed(1)}NM${ac.landClear ? ' CLR' : ''}`; break;
+    case 'FINAL': s = ac.orbitT > 0 ? `ORBIT ${ac.orbitDir === 'right' ? 'R' : 'L'}` : `${(ac.dist / NM).toFixed(1)}NM ${Math.round(ac.spd / KT)}KT${ac.landClear ? ' CLR' : ''}`; break;
     case 'LANDING': s = 'ROLLOUT'; break;
     case 'EXITING': s = `EXIT ${ac.exit}`; break;
     case 'VACATED': s = `ON ${ac.exit}`; break;
@@ -143,22 +145,38 @@ export class Game {
   freeGates() { return GATES.filter((g) => !this.gateOwner.has(g.n)); }
   pick(arr) { return arr[Math.floor(this.rng() * arr.length)]; }
 
+  pickAirline() {
+    const total = AIRLINES.reduce((n, a) => n + a.w, 0);
+    let r = this.rng() * total;
+    for (const a of AIRLINES) if ((r -= a.w) < 0) return a;
+    return AIRLINES[0];
+  }
+
+  // Flight numbers like real schedules: mostly three digits, some two or four
+  flightNumber() {
+    const r = this.rng();
+    if (r < 0.15) return String(10 + Math.floor(this.rng() * 90));
+    if (r < 0.85) return String(100 + Math.floor(this.rng() * 900));
+    return String(1000 + Math.floor(this.rng() * 1000));
+  }
+
   makeAc(kind, from) {
-    const al = from ? AIRLINES.find((a) => a.tel.toLowerCase() === from.airline) : this.pick(AIRLINES);
+    const al = from ? AIRLINES.find((a) => a.key === from.airline) : this.pickAirline();
     let num = from?.num;
     while (!num) {
-      const n = String(Math.floor(10 + this.rng() * (this.rng() < 0.5 ? 90 : 990)));
+      const n = this.flightNumber();
       if (!this.aircraft.some((a) => a.num === n && a.state !== 'GONE')) num = n;
     }
     const type = from?.type || this.pick(TYPES);
     const ac = {
       id: ++this.idSeq,
       kind,
-      airline: al.tel.toLowerCase(),
+      airline: al.key,
       tel: al.tel,
       code: al.code,
       num,
       cs: `${al.tel} ${num}`,
+      csSay: `${al.say} ${groupNumber(num)}`,
       icao: al.code + num,
       type,
       state: null,
@@ -198,7 +216,7 @@ export class Game {
     const g = this.pick(free);
     const ac = this.makeAc('arr', from);
     ac.dist = SPAWN_NM * NM;
-    Object.assign(ac, { x: AIRPORT.rwy.x1 + ac.dist, y: 0, hdg: 270, spd: VREF, gate: g.n, state: 'FINAL' });
+    Object.assign(ac, { x: AIRPORT.rwy.x1 + ac.dist, y: 0, hdg: 270, spd: APPROACH_V, gate: g.n, state: 'FINAL' });
     ac.alt = (ac.x - TOUCHDOWN_X) * GLIDE;
     this.gateOwner.set(g.n, ac.id);
     this.request(ac, 'landing', `${AIRPORT.tower}, ${ac.cs}, ${SPAWN_NM} mile final runway 27.`, 1 + this.rng() * 2);
@@ -243,7 +261,7 @@ export class Game {
 
   // Controller transmission. Returns what happened, for the log.
   transmit(text, selected = null) {
-    const p = parse(text);
+    const p = parse(text, this.aircraft);
     let ac = matchCallsign(p.callsign, this.aircraft);
     if (!ac && !p.callsign && selected && selected.state !== 'GONE') ac = selected;
     const out = { heard: text, ac, cmds: p.cmds, callsign: p.callsign };
@@ -291,7 +309,7 @@ export class Game {
     return `taxi to holding point ${entry} runway 27${via}`;
   }
 
-  // Which aircraft "company", "the landing traffic" or "Comet 45" means
+  // Which aircraft "company", "the landing traffic" or "Jetstar 450" means
   resolveTarget(ac, tg, purpose) {
     const others = this.aircraft.filter((a) => a !== ac && a.state !== 'GONE');
     const near = (list) => list.sort((a, b) => Math.hypot(a.x - ac.x, a.y - ac.y) - Math.hypot(b.x - ac.x, b.y - ac.y))[0] || null;
@@ -329,8 +347,29 @@ export class Game {
         return { unable: `Confirm runway ${c.rwy}? Runway 27 in use` };
 
       case 'WIND':
-      case 'INFO':
         return {};
+      case 'INFO':
+        // Altimeter settings and the runway in use are read back; the rest is just heard
+        return { rb: c.qnh || c.rb || null };
+
+      case 'SPEED':
+        if (s === 'FINAL') {
+          if (c.min) { ac.spdKts = VREF / KT; ac.spdUntil = 0; return { rb: 'minimum approach speed' }; }
+          if (c.cancel) { ac.spdKts = null; return { rb: 'resume normal speed' }; }
+          if (c.kts < 120 || c.kts > 250) return { unable: `Unable ${c.kts} knots` };
+          ac.spdKts = c.kts;
+          ac.spdUntil = c.until ?? 4;
+          return { rb: `${c.verb === 'maintain' ? 'maintain' : c.verb + ' speed'} ${c.kts} knots${c.until ? ` until ${c.until} mile final` : ''}` };
+        }
+        if (s === 'AIRBORNE' || s === 'GOAROUND') return { rb: c.min ? 'minimum speed' : c.cancel ? 'resume normal speed' : `${c.kts} knots` };
+        return { unable: 'Unable' };
+
+      case 'ORBIT':
+        if (s !== 'FINAL') return { unable: 'Unable' };
+        if (ac.dist < 2.5 * NM) return { unable: 'Unable, too close in' };
+        ac.orbitT = 120;
+        ac.orbitDir = c.dir;
+        return { rb: `${c.dir} 360` };
 
       case 'PUSH':
         if (s === 'AT_GATE') {
@@ -339,7 +378,7 @@ export class Game {
           ac.state = 'PUSHING';
           ac.pushFace = c.face;
           this.clearReq(ac);
-          return { rb: 'pushback approved' + (c.face != null ? `, facing ${DIR_NAME[c.face]}` : '') };
+          return { rb: 'pushback approved' + (c.face == null ? '' : c.tail ? `, tail ${DIR_NAME[(c.face + 180) % 360]}` : `, facing ${DIR_NAME[c.face]}`) };
         }
         if (s === 'PUSHING') return { rb: 'pushing back' };
         return { unable: 'Unable, already pushed back' };
@@ -360,7 +399,7 @@ export class Game {
       case 'HOLD_SHORT':
         if (s === 'HOLDING') return { rb: 'holding short runway 27' };
         if (s === 'TAXI' || s === 'READY_TAXI') return { rb: 'hold short runway 27' };
-        return { rb: 'wilco' };
+        return { rb: 'holding short' };
 
       case 'FOLLOW':
       case 'GIVEWAY': {
@@ -455,6 +494,11 @@ export class Game {
         return { rb: 'cleared to land runway 27' };
 
       case 'CONT_APPROACH':
+        if (s === 'FINAL' && c.cancelLand) {
+          ac.landClear = false;
+          ac.landAfter = null;
+          return { rb: 'landing clearance cancelled, continuing approach' };
+        }
         if (s === 'FINAL') return { rb: 'continue approach' };
         return { unable: 'Unable' };
 
@@ -518,7 +562,7 @@ export class Game {
 
       case 'NUMBER': return { rb: `number ${c.n}` };
       case 'SQUAWK': return { rb: `squawk ${c.code}` };
-      case 'ACK': return { rb: c.wilco ? 'wilco' : 'roger' };
+      case 'ACK': return { rb: c.word || (c.wilco ? 'wilco' : 'roger') };
       default:
         return { unable: 'Say again' };
     }
@@ -751,6 +795,7 @@ export class Game {
     this.spawnTick();
     for (const ac of this.aircraft) this.step(ac, dt);
     this.checkRunway();
+    this.checkFinalSpacing();
     this.checkGridlock(dt);
     this.checkDelays();
     const due = this.pending.filter((p) => p.at <= this.t);
@@ -832,7 +877,17 @@ export class Game {
           ac.state = 'GONE';
         }
         break;
-      case 'FINAL':
+      case 'FINAL': {
+        // A 360 on final: hold position on the approach for two minutes
+        if (ac.orbitT > 0) {
+          ac.orbitT -= dt;
+          if (ac.orbitT <= 0 && ac.state === 'FINAL') this.say(ac, `${ac.cs}, 360 complete, ${(ac.dist / NM).toFixed(0)} mile final.`, 0.5);
+          break;
+        }
+        // Speed: assigned speed until its limit, then slow to the landing speed from about 4 NM
+        const assigned = ac.spdKts && ac.dist > ac.spdUntil * NM ? ac.spdKts * KT : null;
+        const vt = assigned ?? (ac.dist > 4 * NM ? APPROACH_V : VREF);
+        ac.spd += Math.max(-0.6 * dt, Math.min(0.6 * dt, vt - ac.spd));
         ac.x -= ac.spd * dt;
         ac.dist = ac.x - AIRPORT.rwy.x1;
         ac.alt = Math.max(0, (ac.x - TOUCHDOWN_X) * GLIDE);
@@ -850,6 +905,7 @@ export class Game {
           this.chooseExit(ac);
         }
         break;
+      }
       case 'LANDING': {
         ac.spd = Math.max(this.exitSpeed(ac), ac.spd - this.decel(ac) * dt);
         const cn = connector(ac.exit);
@@ -913,6 +969,21 @@ export class Game {
           m.state = 'REJECT';
           this.say(m, `${m.cs}, rejecting takeoff!`, 0.3, 'readback');
         }
+      }
+    }
+  }
+
+  // Two arrivals closer than 2 NM on final is a loss of separation
+  checkFinalSpacing() {
+    const finals = this.aircraft.filter((a) => a.state === 'FINAL').sort((a, b) => a.dist - b.dist);
+    for (let i = 1; i < finals.length; i++) {
+      const a = finals[i - 1];
+      const b = finals[i];
+      const key = `sep-${a.id}-${b.id}`;
+      if (b.dist - a.dist < 2 * NM && !this.flagged.has(key)) {
+        this.flagged.add(key);
+        this.stats.inc++;
+        this.event('bad', `Separation lost on final: ${b.cs} is under 2 NM behind ${a.cs}`, -20);
       }
     }
   }
