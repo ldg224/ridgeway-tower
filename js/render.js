@@ -32,6 +32,9 @@ export class Scope {
     this.onSelect = () => {};
     this.cam = { x: 1500, y: -220, s: 0.3 };
     this.dragging = null;
+    // Data tags can be dragged anywhere around their aircraft; offsets are in screen pixels
+    this.tagOff = new Map(); // aircraft id -> [dx, dy]
+    this.tagRects = []; // [ac, x, y, w, h] from the last frame, topmost last
     this.resize();
     this.fit();
     new ResizeObserver(() => { this.resize(); this.fit(); }).observe(canvas.parentElement);
@@ -46,14 +49,27 @@ export class Scope {
       this.cam.y += (sy - e.offsetY) / this.cam.s;
     }, { passive: false });
     canvas.addEventListener('pointerdown', (e) => {
-      this.dragging = { x: e.offsetX, y: e.offsetY, cx: this.cam.x, cy: this.cam.y, moved: false };
+      const tag = this.tagAt(e.offsetX, e.offsetY);
+      this.dragging = { x: e.offsetX, y: e.offsetY, cx: this.cam.x, cy: this.cam.y, moved: false, tag };
+      if (tag) this.dragging.off = this.offsetOf(tag);
       canvas.setPointerCapture(e.pointerId);
     });
     canvas.addEventListener('pointermove', (e) => {
       const d = this.dragging;
-      if (!d) return;
+      if (!d) {
+        canvas.style.cursor = this.tagAt(e.offsetX, e.offsetY) ? 'grab' : '';
+        return;
+      }
       if (Math.abs(e.offsetX - d.x) + Math.abs(e.offsetY - d.y) > 4) d.moved = true;
-      if (d.moved) {
+      if (!d.moved) return;
+      if (d.tag) {
+        // keep the tag within reach of its aircraft
+        const lim = 180;
+        const dx = Math.max(-lim, Math.min(lim, d.off[0] + e.offsetX - d.x));
+        const dy = Math.max(-lim, Math.min(lim, d.off[1] + e.offsetY - d.y));
+        this.tagOff.set(d.tag.id, [dx, dy]);
+        canvas.style.cursor = 'grabbing';
+      } else {
         this.cam.x = d.cx - (e.offsetX - d.x) / this.cam.s;
         this.cam.y = d.cy - (e.offsetY - d.y) / this.cam.s;
       }
@@ -61,7 +77,8 @@ export class Scope {
     canvas.addEventListener('pointerup', (e) => {
       const d = this.dragging;
       this.dragging = null;
-      if (d && !d.moved) this.onSelect(this.hit(e.offsetX, e.offsetY));
+      canvas.style.cursor = '';
+      if (d && !d.moved) this.onSelect(d.tag || this.hit(e.offsetX, e.offsetY));
     });
     canvas.addEventListener('dblclick', () => this.fit());
   }
@@ -98,6 +115,16 @@ export class Scope {
     return x0 + (Math.max(0, Math.min(8 * NM, dist)) / (8 * NM)) * (x1 - x0);
   }
 
+  offsetOf(ac) { return this.tagOff.get(ac.id) || [16, -26]; }
+
+  tagAt(sx, sy) {
+    for (let i = this.tagRects.length - 1; i >= 0; i--) {
+      const [ac, x, y, w, h] = this.tagRects[i];
+      if (sx >= x && sx <= x + w && sy >= y && sy <= y + h && ac.state !== 'GONE') return ac;
+    }
+    return null;
+  }
+
   hit(sx, sy) {
     let best = null;
     let bd = 22;
@@ -122,6 +149,7 @@ export class Scope {
     this.drawRoute();
     const live = this.game.aircraft;
     for (const ac of live) if (ac.state !== 'FINAL' || ac.x < AIRPORT.rwy.x1 + 2500) this.drawAircraft(ac);
+    this.tagRects = [];
     for (const ac of live) if (ac.state !== 'FINAL' || ac.x < AIRPORT.rwy.x1 + 2500) this.drawTag(ac);
     this.drawApproach();
     this.drawScale();
@@ -296,18 +324,29 @@ export class Scope {
     const g = this.g;
     const [sx, sy] = this.w2s(ac.x, ac.y);
     if (sx < -50 || sy < -50 || sx > this.W + 50 || sy > this.H + 50) return;
-    const tx = sx + 16;
-    const ty = sy - 26;
-    g.strokeStyle = '#4b5a69';
-    g.lineWidth = 1;
-    g.beginPath(); g.moveTo(sx + 6, sy - 6); g.lineTo(tx - 2, ty + 10); g.stroke();
+    const [ox, oy] = this.offsetOf(ac);
+    const tx = sx + ox;
+    const ty = sy + oy;
     const line1 = ac.cs.toUpperCase();
     let line2 = `${ac.type.t} ${statusText(ac)}`;
     if (ac.alt > 5) line2 += ` ${Math.round(ac.alt * 3.28 / 100) * 100}FT`;
     g.font = '600 11px "IBM Plex Mono", ui-monospace, monospace';
     g.textAlign = 'left';
     g.textBaseline = 'top';
-    const w = Math.max(g.measureText(line1).width, g.measureText(line2).width) + 8;
+    g.font = '500 10px "IBM Plex Mono", ui-monospace, monospace';
+    const w2 = g.measureText(line2).width;
+    g.font = '600 11px "IBM Plex Mono", ui-monospace, monospace';
+    const w = Math.max(g.measureText(line1).width, w2) + 8;
+    // leader line from the aircraft to the nearest point of the tag box
+    const bx = Math.max(tx - 4, Math.min(tx - 4 + w, sx));
+    const by = Math.max(ty - 2, Math.min(ty + 26, sy));
+    const len = Math.hypot(bx - sx, by - sy);
+    if (len > 8) {
+      g.strokeStyle = '#4b5a69';
+      g.lineWidth = 1;
+      g.beginPath(); g.moveTo(sx + ((bx - sx) / len) * 7, sy + ((by - sy) / len) * 7); g.lineTo(bx, by); g.stroke();
+    }
+    this.tagRects.push([ac, tx - 4, ty - 2, w, 28]);
     g.fillStyle = 'rgba(6,10,14,0.78)';
     g.fillRect(tx - 4, ty - 2, w, 28);
     if (ac.req) {
