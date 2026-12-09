@@ -2,6 +2,7 @@ import { Game, statusText, REQ_LABEL } from './sim.js';
 import { Scope } from './render.js';
 import { Radio } from './radio.js';
 import { VoiceInput } from './voice.js';
+import { PHRASEOLOGY } from './phraseology.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -76,8 +77,17 @@ function pttUp() {
 }
 
 // ---------- strips ----------
+function windPhrase() {
+  const w = game.wind;
+  if (w.kts <= 2) return 'wind calm';
+  return `wind ${String(w.dir).padStart(3, '0')} degrees ${w.kts} knots${w.gust ? ` gusting ${w.gust}` : ''}`;
+}
+
 function actionsFor(ac) {
   const cs = ac.cs;
+  const w = windPhrase();
+  const toff = ['Cleared takeoff', `${cs} ${w}, runway 27, cleared for takeoff`];
+  const landing = game.aircraft.find((a) => a.state === 'FINAL' && a.dist < 4 * 1852);
   switch (ac.state) {
     case 'AT_GATE': return [['Pushback', `${cs} pushback approved`]];
     case 'READY_TAXI': return [['Taxi A5', `${cs} taxi to holding point A5 runway 27`], ['Taxi A4', `${cs} taxi to holding point A4 runway 27`]];
@@ -85,15 +95,36 @@ function actionsFor(ac) {
     case 'TAXI':
     case 'TAXI_IN':
       return ac.holdPos ? [['Continue', `${cs} continue taxi`]] : [['Hold position', `${cs} hold position`]];
-    case 'HOLDING': return [['Line up', `${cs} line up and wait runway 27`], ['Cleared takeoff', `${cs} runway 27 cleared for takeoff`]];
+    case 'HOLDING': {
+      if (ac.condLineup) return [['Hold position', `${cs} hold position`]];
+      const acts = [['Line up', `${cs} line up and wait runway 27`], toff, ['Immediate', `${cs} ${w}, runway 27, cleared for immediate takeoff`]];
+      if (landing) acts.push([`Behind ${landing.cs}`, `${cs} behind the landing ${landing.cs}, line up and wait runway 27, behind`]);
+      return acts;
+    }
     case 'LINEUP':
-    case 'LINED_UP': return [['Cleared takeoff', `${cs} runway 27 cleared for takeoff`]];
-    case 'TAKEOFF': return [['Stop immediately', `${cs} stop immediately`]];
-    case 'AIRBORNE': return ac.handedOff ? [] : [['Contact departure', `${cs} contact departure 124.5 good day`]];
-    case 'FINAL': return ac.landClear ? [['Go around', `${cs} go around`]] : [['Cleared to land', `${cs} runway 27 cleared to land`], ['Go around', `${cs} go around`]];
+    case 'LINED_UP': return [toff];
+    case 'TAKEOFF': return [['Stop immediately', `${cs} stop immediately, I say again, stop immediately`]];
+    case 'AIRBORNE': return ac.handedOff ? [] : [['Contact departure', `${cs} contact departure 124.5, good day`]];
+    case 'FINAL': return ac.landClear
+      ? [['Vacate when able', `${cs} vacate when able`], ['Go around', `${cs} go around, I say again, go around`]]
+      : [['Cleared to land', `${cs} ${w}, runway 27, cleared to land`], ['Continue approach', `${cs} continue approach`], ['Go around', `${cs} go around, I say again, go around`]];
+    case 'LANDING': return [['Vacate when able', `${cs} vacate when able`], ['Expedite vacating', `${cs} expedite vacating`]];
     case 'VACATED': return [[`Taxi gate ${ac.gate}`, `${cs} taxi to gate ${ac.gate}`]];
     default: return [];
   }
+}
+
+// ---------- phraseology page ----------
+function renderPhraseology(q = '') {
+  q = q.trim().toLowerCase();
+  const html = PHRASEOLOGY.map((sec) => {
+    const items = sec.items.filter((it) => !q || (it.say + ' ' + it.means + ' ' + sec.section).toLowerCase().includes(q));
+    if (!items.length) return '';
+    return `<div class="phr-sec"><h2>${esc(sec.section)}</h2>${sec.note ? `<p class="note">${esc(sec.note)}</p>` : ''}${items
+      .map((it) => `<div class="phr${it.live ? '' : ' off'}"><code>${esc(it.say)}</code><span class="means">${esc(it.means)}</span><span class="tag ${it.live ? 'live' : 'soon'}">${it.live ? 'In game' : 'Planned'}</span></div>`)
+      .join('')}</div>`;
+  }).join('');
+  $('phraseList').innerHTML = html || '<p class="phr-empty">Nothing matches that.</p>';
 }
 
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -230,6 +261,7 @@ async function start() {
     toast(e.kind, e.points ? `${e.text}  ${e.points > 0 ? '+' : ''}${e.points}` : e.text);
     if (e.kind === 'bad') logMsg('sys bad', '', e.text);
   });
+  game.on('wind', () => { $('atisWind').textContent = game.windText(); });
   game.start();
   $('startOverlay').classList.add('hidden');
   logMsg('sys', '', 'Ridgeway Tower open. Runway 27 in use.');
@@ -254,6 +286,8 @@ $('speedSeg').addEventListener('click', (e) => {
 $('pauseBtn').addEventListener('click', () => setPaused(!paused));
 const help = (show) => $('helpOverlay').classList.toggle('hidden', !show);
 $('helpBtn').addEventListener('click', () => help(true));
+$('phraseSearch').addEventListener('input', (e) => renderPhraseology(e.target.value));
+renderPhraseology();
 $('startHelp').addEventListener('click', () => help(true));
 $('helpClose').addEventListener('click', () => help(false));
 $('helpOverlay').addEventListener('click', (e) => { if (e.target === $('helpOverlay')) help(false); });

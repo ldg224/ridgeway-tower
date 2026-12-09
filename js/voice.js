@@ -17,6 +17,14 @@ export const VOCAB = [
   'taxi', 'pushback', 'push', 'back', 'approved', 'hold', 'short', 'position', 'continue', 'approach', 'stop', 'immediately',
   'line', 'up', 'wait', 'cleared', 'takeoff', 'take', 'off', 'land', 'go', 'around', 'cancel', 'abort',
   'contact', 'departure', 'good', 'day', 'exit', 'vacate', 'then', 'expect', 'behind', 'monitor', 'frequency',
+  // extended phraseology
+  'wind', 'degrees', 'knots', 'gusting', 'variable', 'calm', 'immediate', 'follow', 'company', 'give', 'way',
+  'landing', 'departing', 'traffic', 'final', 'mile', 'when', 'able', 'expedite', 'vacating', 'vacated', 'next',
+  'left', 'right', 'end', 'roll', 'number', 'after', 'report', 'ready', 'roger', 'standby', 'minutes',
+  'heading', 'climb', 'maintain', 'feet', 'thousand', 'flight', 'level', 'turn', 'fly', 'say', 'again', 'i',
+  'correction', 'disregard', 'squawk', 'face', 'tail', 'east', 'west', 'north', 'south', 'slowly', 'cancel', 'clearance',
+  'or', 'the', 'are', 'you', 'radar', 'caution', 'wake', 'turbulence', 'start', 'on', 'of', 'be', 'late', 'passing',
+  'change', 'radar', 'point', 'decimal', 'short', 'q', 'n', 'h',
 ];
 
 export class VoiceInput {
@@ -49,7 +57,7 @@ export class VoiceInput {
       video: false,
     });
     const ctx = new AudioContext();
-    const rec = new model.KaldiRecognizer(ctx.sampleRate, JSON.stringify([...VOCAB, '[unk]']));
+    const rec = new model.KaldiRecognizer(ctx.sampleRate, JSON.stringify([...new Set(VOCAB), '[unk]']));
     rec.on('result', (m) => this.result(m.result.text));
     rec.on('partialresult', (m) => {
       if (this.active && m.result.partial) this.onPartial([...this.texts, m.result.partial].join(' '));

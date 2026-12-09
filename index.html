@@ -19,7 +19,7 @@
       <span class="name">Ridgeway Tower</span>
     </div>
     <div class="atis" title="Current airport information">
-      <span>RWY <b>27</b></span><span>WIND <b>270/08</b></span><span>QNH <b>1016</b></span><span>TWR <b>118.300</b></span>
+      <span>RWY <b>27</b></span><span>WIND <b id="atisWind">270/08</b></span><span>QNH <b>1016</b></span><span>TWR <b>118.300</b></span>
     </div>
     <div class="hud">
       <div><label>Time</label><span id="clock">00:00</span></div>
@@ -117,29 +117,17 @@
   <div class="card help">
     <button class="close" id="helpClose" type="button" aria-label="Close">×</button>
     <h1>Phraseology</h1>
-    <p class="lede">Always start with the callsign, then the instruction. Numbers can be digits ("one two three") or grouped ("forty five"). Runway 27 is in use.</p>
-    <table>
-      <thead><tr><th>When the pilot calls…</th><th>You say</th></tr></thead>
-      <tbody>
-        <tr><td>"request pushback" at a gate</td><td><code>Falcon 123, pushback approved</code></td></tr>
-        <tr><td>"ready to taxi"</td><td><code>Falcon 123, taxi to holding point alpha five runway two seven via bravo lima alpha</code></td></tr>
-        <tr><td>Shorter departure (intersection)</td><td><code>… taxi to holding point alpha four</code> (A3, A4 and A5 have enough runway)</td></tr>
-        <tr><td>"ready for departure" at the holding point</td><td><code>Falcon 123, line up and wait runway two seven</code><br><code>Falcon 123, runway two seven, cleared for takeoff</code></td></tr>
-        <tr><td>Airborne (tag says AIRBORNE)</td><td><code>Falcon 123, contact departure one two four decimal five, good day</code></td></tr>
-        <tr><td>"7 mile final"</td><td><code>Comet 45, runway two seven, cleared to land</code></td></tr>
-        <tr><td>Want them off at a certain exit</td><td><code>Comet 45, exit alpha two</code></td></tr>
-        <tr><td>"runway vacated"</td><td><code>Comet 45, taxi to gate six via alpha kilo bravo</code></td></tr>
-        <tr><td>Conflict on the ground</td><td><code>hold position</code> · <code>continue taxi</code></td></tr>
-        <tr><td>Runway not clear for an arrival</td><td><code>go around</code></td></tr>
-        <tr><td>Takeoff going wrong</td><td><code>stop immediately</code></td></tr>
-      </tbody>
-    </table>
+    <p class="lede">Always start with the callsign, then the instruction. Numbers can be digits ("one two three") or grouped ("forty five"). Runway 27 is in use. Everything marked <span class="tag live">In game</span> works by voice or typing; <span class="tag soon">Planned</span> is phraseology the airport doesn't need yet.</p>
+    <input id="phraseSearch" class="search" type="search" placeholder="Search phraseology, e.g. behind, vacate, wind" spellcheck="false">
+    <div id="phraseList"></div>
     <h2>Rules</h2>
     <ul>
       <li>Arrivals need a landing clearance before the red line at 0.5 NM, with the runway empty, or they go around (−15).</li>
       <li>Never let anything be on the runway ahead of an aircraft taking off or landing: that's an incursion (−50).</li>
       <li>Departures score +10 when airborne and +5 more for a handoff. Arrivals score +10 on the gate. Pilots kept waiting cost points.</li>
-      <li>Taxiing aircraft stop behind traffic by themselves, but two aircraft nose to nose will be stuck.</li>
+      <li>Taxiing aircraft stop behind traffic by themselves, but two aircraft nose to nose will be stuck. Use <i>follow</i> and <i>give way</i> to sort them out early.</li>
+      <li>A conditional line-up (<i>behind the landing …, line up and wait, behind</i>) waits for the named aircraft to pass by itself.</li>
+      <li>The wind changes during the session (top bar). Pilots don't read back the wind, but giving it with every takeoff and landing clearance is proper phraseology.</li>
     </ul>
     <h2>Airport</h2>
     <p>Taxiway <b>A</b> runs beside the runway with exits <b>A1–A5</b> (A1 west, A5 at the 27 end). Apron taxilane <b>B</b> runs past the gates, joined to A by <b>K</b> (west) and <b>L</b> (east). Departures normally go B → L → A → A5; arrivals usually leave at A3 and go A → K or L → B.</p>
